@@ -1,0 +1,6 @@
+# Sicherungsdateien enthalten Gästenamen, Notizen und Bilder: nie hochladen
+*.json
+*.jpg
+*.jpeg
+*.env
+.claude/
