@@ -41,6 +41,27 @@ const Store = (() => {
     ...Object.fromEntries(LISTS.map(l => [l, []]))
   });
 
+  // Früher hatte ein Gast nur eine Personenzahl und Essensangaben mit Anzahl.
+  // Daraus entstehen Personen ohne Namen, auf jedem Gerät mit denselben IDs.
+  function peopleOf(people, count, diets) {
+    if (Array.isArray(people) && people.length) {
+      return people.filter(p => p && typeof p === 'object').map((p, i) => ({
+        ...p,
+        id: String(p.id || 'p' + i),
+        name: typeof p.name === 'string' ? p.name : '',
+        diets: Array.isArray(p.diets) ? p.diets.filter(x => typeof x === 'string') : []
+      }));
+    }
+    const size = Math.min(100, Math.max(1, Math.round(Number(count)) || 1));
+    const list = Array.from({ length: size }, (_, i) => ({ id: 'p' + i, name: '', diets: [] }));
+    let next = 0; // verschiedene Angaben möglichst auf verschiedene Personen verteilen
+    for (const x of Array.isArray(diets) ? diets : []) {
+      if (!x || typeof x.name !== 'string') continue;
+      for (let n = Math.min(size, Number(x.count) || 0); n > 0; n--) list[next++ % size].diets.push(x.name);
+    }
+    return list;
+  }
+
   // Fremde oder alte Daten auf die erwartete Form bringen
   function normalize(raw) {
     const d = empty();
@@ -60,10 +81,7 @@ const Store = (() => {
       files: Array.isArray(n.files) ? n.files : [],
       todos: Array.isArray(n.todos) ? n.todos : []
     }));
-    d.guests = d.guests.map(g => ({
-      ...g,
-      diets: Array.isArray(g.diets) ? g.diets.filter(x => x && typeof x.name === 'string') : []
-    }));
+    d.guests = d.guests.map(({ count, diets, ...g }) => ({ ...g, people: peopleOf(g.people, count, diets) }));
     return d;
   }
 

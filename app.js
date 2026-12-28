@@ -24,6 +24,22 @@ const WEDDINGS = [
 ];
 const weddings = () => WEDDINGS.map(w => ({ ...w, date: Store.data.settings[w.key] })).filter(w => w.date);
 
+// To-dos und Gäste gelten für eine der Feiern oder (leer) für beide
+let weddingShown = ''; // Filter, gilt gemeinsam für To-dos und Gäste
+const shows = key => !weddingShown || !key || key === weddingShown;
+const newWedding = () => weddingShown; // Neues landet in der gerade gezeigten Liste
+const weddingTag = key => {
+  const w = WEDDINGS.find(x => x.key === key);
+  return w ? h('b', { className: 'tag ' + w.key }, w.label) : null;
+};
+const weddingPicker = (current, onpick, name) =>
+  picker('Für welche Feier?', [['', 'Beide Feiern'], ...WEDDINGS.map(w => [w.key, w.label])], current || '', onpick, name);
+const weddingFilter = () => h('div', { className: 'modes', role: 'group', 'aria-label': 'Feier' },
+  [{ key: '', label: 'Alle' }, ...WEDDINGS].map(w => h('button', {
+    className: `filter ${w.key}${weddingShown === w.key ? ' active' : ''}`, 'aria-pressed': String(weddingShown === w.key),
+    onclick: () => { weddingShown = w.key; render(); }
+  }, w.label)));
+
 const card = (title, ...body) => h('section', { className: 'card' }, title ? h('h2', {}, title) : null, ...body);
 const hint = text => h('p', { className: 'hint' }, text);
 const delBtn = (list, item, label) => h('button', {
@@ -108,11 +124,10 @@ function grouped(items) {
 
 /* ---------- Dashboard ---------- */
 function dashboard() {
-  const { settings: s, todos, events, guests, costs, images } = Store.data;
+  const { settings: s, todos, events, costs, images } = Store.data;
   const today = iso(new Date());
   const open = todos.filter(t => t.type === 'aufgabe' && !isDone(t)).sort(byDate);
   const next = events.filter(e => e.date >= today).sort(byDate).slice(0, 4);
-  const yes = guests.filter(g => g.status === 'zugesagt');
   const spent = sum(costs, 'amount');
 
   const stat = (value, label, tab, look = '') => h('a', { className: 'card stat ' + look, href: '#' + tab }, h('strong', {}, value), h('span', {}, label));
@@ -130,11 +145,11 @@ function dashboard() {
   return [
     h('div', { className: 'stats two' }, WEDDINGS.map(countdown)),
     h('div', { className: 'stats' },
+      WEDDINGS.map(w => stat(`${headcount(w, 'zugesagt')} / ${headcount(w)}`, `zugesagt · ${w.label}`, 'gaeste', 'reply ' + w.key)),
       stat(String(open.length), 'offene To-dos', 'todos'),
-      stat(`${sum(yes, 'count')} / ${sum(guests, 'count')}`, 'Personen zugesagt', 'gaeste'),
       stat(euro(s.budget - spent), 'Budget übrig', 'budget')),
     h('div', { className: 'grid' },
-      card('Als Nächstes zu tun', rows(open.slice(0, 5), t => t.text, 'Noch keine To-dos.')),
+      card('Als Nächstes zu tun', rows(open.slice(0, 5), t => [t.text, weddingTag(weddingOf(t))], 'Noch keine To-dos.')),
       card('Kommende Termine', rows(next, e => e.title, 'Noch keine Termine.'))),
     card('Moodboard',
       h('div', { className: 'board' }, images.map(i => h('figure', {},
@@ -227,16 +242,16 @@ function calendar() {
   for (let d = 1; d <= length; d++) {
     const date = iso(new Date(y, m, d));
     const items = [
-      ...events.filter(e => e.date === date).map(e => e.title),
-      ...todos.filter(t => t.date === date && !isDone(t)).map(t => '☐ ' + t.text)
+      ...events.filter(e => e.date === date).map(e => [e.title, '']),
+      ...todos.filter(t => t.date === date && !isDone(t)).map(t => ['☐ ' + t.text, weddingOf(t)])
     ];
     const wedding = weddings().filter(w => w.date === date);
-    items.unshift(...wedding.map(w => '♥ ' + w.label));
+    items.unshift(...wedding.map(w => ['♥ ' + w.label, w.key]));
     cells.push(h('button', {
       className: ['day', date === selected && 'selected', date === iso(new Date()) && 'today', wedding.length && 'wedding ' + wedding.at(-1).key].filter(Boolean).join(' '),
       'aria-label': `${nice(date)}, ${items.length} Einträge`,
       onclick: () => { selected = date; render(); }
-    }, h('span', {}, String(d)), items.slice(0, 2).map(t => h('em', {}, t)), items.length > 2 ? h('em', {}, `+${items.length - 2}`) : null));
+    }, h('span', {}, String(d)), items.slice(0, 2).map(([text, key]) => h('em', { className: key }, text)), items.length > 2 ? h('em', {}, `+${items.length - 2}`) : null));
   }
 
   const list = events.filter(e => e.date === selected).sort(byDate);
@@ -253,7 +268,7 @@ function calendar() {
       h('ul', {},
         wedding.map(w => h('li', {}, h('span', { className: 'ceremony ' + w.key }, '♥ ' + w.label))),
         list.map(e => h('li', {}, h('span', {}, (e.time ? e.time + ' · ' : '') + e.title), delBtn('events', e, e.title))),
-        due.map(t => h('li', {}, h('span', {}, `${isDone(t) ? '☑' : '☐'} ${t.text}`), h('small', {}, 'To-do')))),
+        due.map(t => h('li', {}, h('span', {}, `${isDone(t) ? '☑' : '☐'} ${t.text}`), weddingTag(weddingOf(t)), h('small', {}, 'To-do')))),
       form([
         { name: 'title', label: 'Neuer Termin', required: true },
         { name: 'date', label: 'Datum', type: 'date', value: selected, required: true },
@@ -266,121 +281,144 @@ function calendar() {
   ];
 }
 
-/* ---------- Gäste ---------- */
+/* ---------- Gäste: Gruppe (Familie, Paar) -> einzelne Personen ---------- */
 const GUEST_STATES = ['offen', 'zugesagt', 'abgesagt'];
-const PINNED = ['Vegetarisch', 'Vegan']; // haben bei jedem Gast ein festes Zählfeld
+const PINNED = ['Vegetarisch', 'Vegan']; // haben bei jeder Person einen festen Knopf
 const DEFAULT_DIETS = [...PINNED, 'Kein Schweinefleisch', 'Glutenfrei', 'Laktosefrei', 'Nussallergie', 'Kindermenü'];
 
+const newPerson = (name = '') => ({ id: Math.random().toString(36).slice(2, 10), name, diets: [] });
+const invitedTo = g => WEDDINGS.filter(w => !g.wedding || g.wedding === w.key);
+// Zu- und Absage gilt je Feier; „status“ stammt aus der Zeit mit nur einem Termin
+const replyField = { civil: 'statusCivil', date: 'statusDate' };
+const replyOf = (g, w) => g[replyField[w.key]] || g.status || 'offen';
+const headcount = (w, state) => Store.data.guests
+  .filter(g => invitedTo(g).includes(w) && (!state || replyOf(g, w) === state))
+  .reduce((n, g) => n + g.people.length, 0);
+
 function dietNames() {
-  const used = Store.data.guests.flatMap(g => g.diets.map(d => d.name));
+  const used = Store.data.guests.flatMap(g => g.people.flatMap(p => p.diets));
   return [...new Set([...DEFAULT_DIETS, ...used])];
 }
 
-// Eine Person kann mehrere Angaben haben, deshalb zählt jede für sich
-function dietEditor(g) {
-  const save = diets => { Store.update('guests', g.id, { diets }); render(); };
-  const listId = 'diets-' + g.id;
-  const others = g.diets.filter(d => !PINNED.includes(d.name));
-  const pinned = PINNED.map(name => g.diets.find(d => d.name === name) || { name, count: 0 });
-  return [
-    h('ul', {}, [...pinned, ...others].map(d => h('li', {},
-      h('span', {}, d.name, d.count > g.count ? h('small', { className: 'late' }, ' mehr als Personen im Eintrag') : null),
-      h('input', {
-        type: 'number', className: 'count', min: pinned.includes(d) ? '0' : '1', max: String(g.count), step: '1', value: d.count, 'aria-label': `Personen: ${d.name}`,
-        onchange: e => {
-          const n = Math.min(g.count, Math.max(pinned.includes(d) ? 0 : 1, Math.round(Number(e.target.value)) || 0));
-          save([...pinned, ...others].map(x => x === d ? { ...d, count: n } : x).filter(x => x.count > 0));
-        }
-      }),
-      pinned.includes(d) ? null : h('button', { className: 'del', title: 'Entfernen', 'aria-label': `${d.name} entfernen`, onclick: () => save(g.diets.filter(x => x !== d)) }, '×')))),
-    form([
-      h('input', { name: 'name', list: listId, required: true, autocomplete: 'off', placeholder: 'Weitere, z. B. Nussallergie', 'aria-label': 'Essgewohnheit oder Unverträglichkeit' }),
-      h('input', { name: 'count', className: 'count', type: 'number', min: '1', max: String(g.count), step: '1', value: '1', required: true, 'aria-label': 'Anzahl Personen' })
-    ], '+', v => {
-      const typed = v.name.trim();
-      if (!typed) return;
-      // „vegan“ und „Vegan“ gemeinsam zählen
-      const name = dietNames().find(x => x.toLowerCase() === typed.toLowerCase()) || typed;
-      Store.update('guests', g.id, { diets: [...g.diets.filter(d => d.name !== name), { name, count: Number(v.count) }] });
-    }, listId),
-    h('datalist', { id: listId }, dietNames().filter(n => !PINNED.includes(n)).map(n => h('option', { value: n })))
-  ];
-}
-
-// Übersicht fürs Catering, ohne Absagen
-function dietSummary() {
-  if (!Store.data.guests.length) return null;
+// Übersicht fürs Catering, je Feier und ohne Absagen
+function dietSummary(w) {
   const totals = new Map(PINNED.map(name => [name, { zugesagt: 0, offen: 0, who: [] }]));
   for (const g of Store.data.guests) {
-    if (g.status === 'abgesagt') continue;
-    for (const d of g.diets) {
-      const t = totals.get(d.name) || { zugesagt: 0, offen: 0, who: [] };
-      t[g.status === 'zugesagt' ? 'zugesagt' : 'offen'] += Number(d.count) || 0;
-      t.who.push(`${g.name} (${d.count})`);
-      totals.set(d.name, t);
-    }
+    const reply = replyOf(g, w);
+    if (!invitedTo(g).includes(w) || reply === 'abgesagt') continue;
+    g.people.forEach((p, i) => p.diets.forEach(d => {
+      const t = totals.get(d) || { zugesagt: 0, offen: 0, who: [] };
+      t[reply === 'zugesagt' ? 'zugesagt' : 'offen']++;
+      t.who.push(p.name ? `${p.name} (${g.name})` : g.people.length > 1 ? `${g.name}, Person ${i + 1}` : g.name);
+      totals.set(d, t);
+    }));
   }
-  return card('Essen & Unverträglichkeiten',
+  return card(null,
+    h('h2', { className: 'ceremony ' + w.key }, 'Essen: ' + w.label),
     hint('Ohne Absagen. Wer mehrere Angaben hat, zählt bei jeder mit.'),
     h('ul', {}, [...totals].sort(([a], [b]) => a.localeCompare(b, 'de')).map(([name, t]) => h('li', {},
       h('span', {}, name, h('small', { className: 'who' }, t.who.join(', '))),
       h('small', {}, `${t.zugesagt} zugesagt · ${t.offen} offen`)))));
 }
 
+function personRow(g, p, index, savePeople) {
+  const label = () => p.name || `Person ${index + 1}`;
+  const patch = change => savePeople(list => list.map(x => x.id === p.id ? { ...x, ...change } : x));
+  const setDiets = diets => { patch({ diets }); render(); };
+  const has = d => p.diets.includes(d);
+  const toggle = d => setDiets(has(d)
+    ? p.diets.filter(x => x !== d)
+    // Vegetarisch und Vegan schließen sich aus, sonst würde doppelt gezählt
+    : [...p.diets.filter(x => !(PINNED.includes(d) && PINNED.includes(x))), d]);
+
+  return h('div', { className: 'person' },
+    h('input', {
+      value: p.name, placeholder: `Vorname (Person ${index + 1})`, 'aria-label': `Vorname Person ${index + 1}`,
+      oninput: e => { p = { ...p, name: e.target.value.trim() }; patch({ name: p.name }); }
+    }),
+    h('div', { className: 'links' },
+      PINNED.map(d => h('button', { className: 'toggle' + (has(d) ? ' on' : ''), 'aria-pressed': String(has(d)), onclick: () => toggle(d) }, d)),
+      p.diets.filter(d => !PINNED.includes(d)).map(d => h('button', {
+        className: 'toggle on', title: 'Entfernen', 'aria-label': `${d} entfernen`, onclick: () => toggle(d)
+      }, d + ' ×')),
+      picker('Weitere Angabe', [['', '+ Weitere …'], ...dietNames().filter(d => !PINNED.includes(d) && !has(d)).map(d => [d, d]), ['__neu__', 'Eigene Angabe …']], '', v => {
+        if (v === '__neu__') {
+          const typed = (prompt('Essgewohnheit oder Unverträglichkeit:') || '').trim();
+          // „vegan“ und „Vegan“ gemeinsam zählen
+          v = dietNames().find(d => d.toLowerCase() === typed.toLowerCase()) || typed;
+        }
+        if (v && !has(v)) toggle(v); else render();
+      })),
+    g.people.length > 1 ? h('button', {
+      className: 'del', title: 'Person entfernen', 'aria-label': `${label()} entfernen`,
+      onclick: () => {
+        if (!confirm(`${label()} aus „${g.name}“ entfernen?`)) return;
+        savePeople(list => list.filter(x => x.id !== p.id));
+        render();
+      }
+    }, '×') : null);
+}
+
 function guestRow(g, onchange) {
   const title = h('span', { className: 'title' });
   const info = h('small');
   const show = () => {
-    title.textContent = `${g.name} (${g.count})`;
-    info.textContent = [...g.diets.map(d => `${d.count}× ${d.name}`), g.info].filter(Boolean).join(' · ');
+    title.textContent = `${g.name} (${g.people.length})`;
+    const names = g.people.map(p => [p.name, p.diets.join(', ')]).filter(([n, d]) => n || d);
+    info.textContent = [names.map(([n, d]) => d ? `${n || '?'} (${d})` : n).join(', '), g.info].filter(Boolean).join(' · ');
   };
   show();
   // Direkt speichern, ohne neu zu zeichnen: so bleibt der Cursor im Feld
   const save = patch => { Store.update('guests', g.id, patch); show(); onchange(); };
+  const savePeople = change => save({ people: change(g.people) });
 
-  return expandable(g, 'task',
-    [title, info, h('select', {
-      className: 'status' + (g.status === 'zugesagt' ? ' s2' : ''), 'aria-label': 'Status von ' + g.name,
-      onchange: e => { save({ status: e.target.value }); render(); }
-    }, GUEST_STATES.map(s => h('option', { value: s, selected: s === g.status }, s)))],
+  return expandable(g, 'task guest',
+    [title, weddingTag(g.wedding), info, h('div', { className: 'replies' }, invitedTo(g).filter(w => shows(w.key)).map(w =>
+      field(w.label, h('select', {
+        className: 'status ceremony ' + w.key, 'aria-label': `${w.label}: Antwort von ${g.name}`,
+        onchange: e => { save({ [replyField[w.key]]: e.target.value }); render(); }
+      }, GUEST_STATES.map(s => h('option', { value: s, selected: s === replyOf(g, w) }, s))))))],
+    h('h4', {}, 'Personen'),
+    g.people.map((p, i) => personRow(g, p, i, savePeople)),
+    h('button', { onclick: () => { savePeople(list => [...list, newPerson()]); render(); } }, '+ Person'),
+    h('h4', {}, 'Gruppe'),
     h('div', { className: 'fields' },
-      field('Name oder Familie', h('input', { value: g.name, oninput: e => { if (e.target.value.trim()) save({ name: e.target.value }); } })),
-      field('Personen', h('input', { type: 'number', min: '1', step: '1', value: g.count, oninput: e => {
-        const n = Number(e.target.value);
-        if (!Number.isInteger(n) || n < 1) return;
-        save({ count: n });
-        // Obergrenze der Essensfelder sofort mitziehen
-        e.target.closest('details').querySelectorAll('input.count').forEach(x => { x.max = n; });
-      } })),
+      field('Familie, Paar oder Name', h('input', { value: g.name, oninput: e => { if (e.target.value.trim()) save({ name: e.target.value }); } })),
+      field('Eingeladen zu', weddingPicker(g.wedding, wedding => { save({ wedding }); render(); })),
       field('Notiz (Tisch, Anreise …)', h('input', { value: g.info || '', oninput: e => save({ info: e.target.value }) }))),
-    h('h4', {}, 'Essen & Unverträglichkeiten (mit Personenzahl)'),
-    dietEditor(g),
     h('button', {
       className: 'danger',
-      onclick: () => { if (confirm(`„${g.name}“ löschen?`)) { Store.remove('guests', g.id); render(); } }
-    }, 'Gast löschen'));
+      onclick: () => { if (confirm(`„${g.name}“ mit ${g.people.length} Person(en) löschen?`)) { Store.remove('guests', g.id); render(); } }
+    }, 'Gruppe löschen'));
 }
 
 function guestView() {
-  const { guests } = Store.data;
-  const totals = hint('');
-  const showTotals = () => {
-    totals.textContent = GUEST_STATES.map(s => `${sum(guests.filter(g => g.status === s), 'count')} ${s}`).join(' · ');
-  };
+  const shownWeddings = WEDDINGS.filter(w => shows(w.key));
+  const guests = Store.data.guests.filter(g => shows(g.wedding));
+  const totals = shownWeddings.map(() => hint(''));
+  const showTotals = () => shownWeddings.forEach((w, i) => totals[i].replaceChildren(
+    h('b', { className: 'ceremony ' + w.key }, w.label + ': '),
+    GUEST_STATES.map(s => `${headcount(w, s)} ${s}`).join(' · ')));
   showTotals();
-  return [card('Gästeliste',
+  return [weddingFilter(), card('Gästeliste',
     totals,
     form([
-      { name: 'name', label: 'Name oder Familie', required: true },
-      field('Personen', h('input', { name: 'count', type: 'number', min: '1', step: '1', value: '1', required: true })),
-      ...PINNED.map(d => field('davon ' + d.toLowerCase(), h('input', { name: d, type: 'number', min: '0', step: '1', value: '0' }))),
-      { name: 'info', label: 'Notiz (Tisch, Anreise …)' }
+      field('Familie, Paar oder Name', h('input', { name: 'name', required: true })),
+      field('Vornamen, mit Komma', h('input', { name: 'names', placeholder: 'Lena, Tom', autocomplete: 'off' })),
+      field('Personen', h('input', { name: 'count', type: 'number', min: '1', max: '30', step: '1', placeholder: 'auto' })),
+      field('Eingeladen zu', weddingPicker(newWedding(), () => {}, 'wedding')),
+      field('Notiz', h('input', { name: 'info', placeholder: 'Tisch, Anreise …' }))
     ], 'Hinzufügen', v => {
-      const count = Number(v.count);
-      const diets = PINNED.map(name => ({ name, count: Math.min(count, Number(v[name]) || 0) })).filter(d => d.count);
-      Store.add('guests', { name: v.name, info: v.info, count, status: 'offen', diets });
+      const names = v.names.split(',').map(n => n.trim()).filter(Boolean);
+      const size = Math.max(1, names.length, Number(v.count) || 0);
+      const added = Store.add('guests', {
+        name: v.name, info: v.info, wedding: v.wedding, status: 'offen',
+        people: Array.from({ length: size }, (_, i) => newPerson(names[i]))
+      });
+      if (added) openItems.add(added); // gleich aufklappen, um das Essen einzutragen
     }),
-    [...guests].sort((a, b) => String(a.name).localeCompare(String(b.name), 'de')).map(g => guestRow(g, showTotals))), dietSummary()].filter(Boolean);
+    guests.sort((a, b) => String(a.name).localeCompare(String(b.name), 'de')).map(g => guestRow(g, showTotals))),
+  ...(guests.length ? shownWeddings.map(dietSummary) : [])];
 }
 
 /* ---------- Budget ---------- */
@@ -418,6 +456,7 @@ let focusId = null; // Eintrag, der nach dem Zeichnen gezeigt werden soll
 
 function jump(tab, itemId) {
   focusId = itemId;
+  weddingShown = ''; // sonst könnte der Filter das Ziel verstecken
   if (tab === 'todos') todoMode = 'liste';
   openItems.add(itemId);
   if (location.hash === '#' + tab) render();

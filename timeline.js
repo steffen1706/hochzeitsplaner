@@ -21,7 +21,7 @@ function timelineView() {
   const now = dayNumber(today);
   const ceremonies = weddings().map(w => ({ ...w, span: taskSpan({ date: w.date }) })).filter(w => w.span);
 
-  const all = ofType('aufgabe').map(task => ({ task, span: taskSpan(task) }));
+  const all = ofType('aufgabe').filter(t => shows(weddingOf(t))).map(task => ({ task, span: taskSpan(task) }));
   const dated = all.filter(x => x.span).sort((a, b) => a.span.from - b.span.from || a.span.to - b.span.to);
   const undated = all.filter(x => !x.span && !isDone(x.task)).map(x => x.task);
 
@@ -57,7 +57,7 @@ function timelineView() {
     const point = span.from === span.to;
     const when = point ? nice(task.date || task.start) : [task.start, task.date].sort().map(nice).join(' bis ');
     return h('div', { className: 'tl-row' }, h('button', {
-      className: `tl-task ${state}${point ? '' : ' long'}`, style: `left:${x(span.from)}px`,
+      className: `tl-task ${state}${point ? '' : ' long'} ${weddingOf(task)}`, style: `left:${x(span.from)}px`,
       title: `${task.text} · ${when} · ${task.status}`,
       'aria-label': `${task.text}, ${when}, ${state === 'overdue' ? 'überfällig' : task.status}`,
       onclick: () => jump('todos', task.id)

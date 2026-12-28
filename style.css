@@ -54,6 +54,23 @@ progress { width:100%; height:12px; accent-color:var(--accent); margin-bottom:12
 .stat.ceremony { background:var(--w-bg); border-color:var(--w); }
 .stat.ceremony strong { color:var(--w); }
 .stat.ceremony span { color:var(--text); }
+.stat.reply { border-color:var(--w); }
+.stat.reply strong { color:var(--w); }
+.day em.civil, .day em.date { color:var(--w); }
+.tag { flex:none; display:inline-block; font-size:.7rem; font-weight:600; background:var(--w-bg); color:var(--w); border-radius:6px; padding:2px 7px; }
+li .tag { margin-left:8px; }
+.filter.civil, .filter.date { border-color:var(--w-bg); color:var(--w); }
+.filter.civil.active, .filter.date.active { background:var(--w-bg); border-color:var(--w); color:var(--w); }
+.tl-task.civil > span, .tl-task.date > span { color:var(--w); }
+h2.ceremony, .hint .ceremony { color:var(--w); }
+.replies { display:flex; gap:8px; }
+.status.ceremony { border-color:var(--w); }
+.person { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px 0; border-top:1px solid var(--line); }
+.person > input { flex:0 1 190px; }
+.person > .links { flex:1 1 240px; }
+.person + button { margin-top:6px; }
+.toggle { padding:4px 10px; font-size:.85rem; border-radius:99px; color:var(--muted); }
+.toggle.on { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
 li > .ceremony { color:var(--w); font-weight:600; }
 input.ceremony { border-color:var(--w); }
 .day.selected:not(.wedding) { border-color:var(--accent); }
@@ -124,7 +141,6 @@ summary .title { flex:1; min-width:0; overflow-wrap:anywhere; }
 .tl-task.done > span { text-decoration:line-through; color:var(--muted); }
 .tl-legend { display:flex; flex-wrap:wrap; gap:14px; font-size:.85rem; color:var(--muted); }
 .tl-legend span { display:flex; align-items:center; gap:6px; }
-.count, .add input.count { flex:none; width:76px; }
 .who { display:block; }
 .body > ul + .add { margin-top:8px; }
 .body > .danger { margin-top:14px; }
@@ -142,17 +158,18 @@ progress::-moz-progress-bar { background:var(--accent); }
 #sync.ok { color:var(--ok); }
 #sync.error { color:var(--late); }
 .stats.two { grid-template-columns:repeat(2, minmax(0,1fr)); }
-.stats:not(.two) { grid-template-columns:repeat(3, minmax(0,1fr)); }
-@media (max-width:640px) {
-  .stats:not(.two) { grid-template-columns:repeat(2, minmax(0,1fr)); }
-  .stats:not(.two) > :last-child { grid-column:1 / -1; }
-}
 .add .field > span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 [hidden] { display:none !important; }
 @media (max-width:640px) {
   .task > summary { flex-wrap:wrap; }
   .task > summary .title { flex:1 0 calc(100% - 30px); }
   .task > summary small { flex:1; margin-left:16px; }
+  .task > summary .tag { margin-left:16px; }
+  .guest > summary small { flex:1 0 calc(100% - 30px); }
+  .guest > summary small:empty { display:none; }
+  .replies { margin-left:16px; }
+  .person > input { flex:1 0 70%; order:-2; }
+  .person > .del { order:-1; }
   .stats { grid-template-columns:repeat(2, minmax(0,1fr)); }
   nav a { flex:1 0 30%; text-align:center; white-space:nowrap; }
   .stat strong { font-size:1.4rem; }

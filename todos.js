@@ -6,6 +6,11 @@ const isDone = t => t.status === 'Erledigt';
 const ofType = type => Store.data.todos.filter(t => t.type === type);
 const children = (type, parent) => ofType(type).filter(t => t.parent === parent.id);
 const themeOf = t => t.parent ? ofType('thema').find(x => x.id === t.parent) : undefined;
+// In einem Thema für eine bestimmte Feier gelten auch die Aufgaben für diese Feier
+const weddingOf = t => {
+  const task = t.type === 'schritt' ? Store.data.todos.find(x => x.id === t.parent) || t : t;
+  return themeOf(task)?.wedding || task.wedding || '';
+};
 const byProgress = (a, b) => isDone(a) - isDone(b) || byDate(a, b);
 const linkedNotes = t => Store.data.notes.filter(n => n.todos.includes(t.id));
 
@@ -89,7 +94,7 @@ function taskRow(t) {
   showMeta();
 
   return expandable(t, 'task' + (isDone(t) ? ' done' : ''),
-    [title, meta, h('select', {
+    [title, theme?.wedding ? null : weddingTag(t.wedding), meta, h('select', {
       className: 'status s' + STATUS.indexOf(t.status), 'aria-label': `Status von ${t.text}`,
       onchange: e => { Store.update('todos', t.id, { status: e.target.value }); render(); }
     }, STATUS.map(s => h('option', { value: s, selected: s === t.status }, s)))],
@@ -110,9 +115,10 @@ function taskRow(t) {
       field('Wer?', picker('Wer?', people(t.who).map(w => [w, w]), t.who, who => { Store.update('todos', t.id, { who }); showMeta(); })),
       field('Thema', picker('Thema', [['', 'Kein Thema'], ...ofType('thema').map(x => [x.id, x.text])], theme ? theme.id : '', parent => {
         // Ohne Thema behält die Aufgabe dessen Kategorie
-        Store.update('todos', t.id, { parent, category: parent ? '' : (theme && theme.category) || '' });
+        Store.update('todos', t.id, { parent, category: parent ? '' : (theme && theme.category) || '', wedding: weddingOf(t) });
         render();
       })),
+      theme?.wedding ? null : field('Feier', weddingPicker(t.wedding, wedding => { Store.update('todos', t.id, { wedding }); render(); })),
       theme ? null : field('Kategorie', categorySelect(t.category, 'Kategorie', c => { Store.update('todos', t.id, { category: c }); render(); }))),
     h('button', {
       className: 'danger', onclick: () => {
@@ -125,21 +131,23 @@ function taskRow(t) {
 }
 
 function themeBox(theme) {
-  const tasks = children('aufgabe', theme).sort(byProgress);
+  const all = children('aufgabe', theme);
+  const tasks = all.filter(t => shows(weddingOf(t))).sort(byProgress);
   const done = tasks.filter(isDone).length;
   const title = h('span', { className: 'title' }, theme.text);
   return h('div', { className: 'theme' },
     expandable(theme, 'theme-head',
-      [h('b', { className: 'badge' }, 'Thema'), title, h('small', {}, `${done}/${tasks.length} erledigt`)],
+      [h('b', { className: 'badge' }, 'Thema'), title, weddingTag(theme.wedding), h('small', {}, `${done}/${tasks.length} erledigt`)],
       h('h4', {}, 'Notizen'), noteLinks(theme),
       h('h4', {}, 'Details'),
       h('div', { className: 'fields' },
         titleField(theme, title),
+        field('Feier', weddingPicker(theme.wedding, wedding => { Store.update('todos', theme.id, { wedding }); render(); })),
         field('Kategorie', categorySelect(theme.category, 'Kategorie', c => { Store.update('todos', theme.id, { category: c }); render(); }))),
       h('button', {
         className: 'danger', onclick: () => {
-          if (!confirm(`Thema „${theme.text}“ löschen?${tasks.length ? ' Die Aufgaben darin bleiben erhalten.' : ''}`)) return;
-          tasks.forEach(t => Store.update('todos', t.id, { parent: '', category: theme.category || '' }));
+          if (!confirm(`Thema „${theme.text}“ löschen?${all.length ? ' Die Aufgaben darin bleiben erhalten.' : ''}`)) return;
+          all.forEach(t => Store.update('todos', t.id, { parent: '', category: theme.category || '', wedding: weddingOf(t) }));
           Store.remove('todos', theme.id);
           render();
         }
@@ -147,7 +155,7 @@ function themeBox(theme) {
     h('progress', { max: tasks.length || 1, value: done, 'aria-label': `Fortschritt ${theme.text}` }),
     tasks.map(taskRow),
     form([{ name: 'text', label: 'Neue Aufgabe in diesem Thema', required: true }], '+', v =>
-      Store.add('todos', { ...v, type: 'aufgabe', parent: theme.id, date: '', who: 'Beide', category: '', status: 'Offen' }), 'task-' + theme.id));
+      Store.add('todos', { ...v, type: 'aufgabe', parent: theme.id, date: '', who: 'Beide', category: '', wedding: theme.wedding || newWedding(), status: 'Offen' }), 'task-' + theme.id));
 }
 
 let todoMode = 'liste';
@@ -158,14 +166,19 @@ function todoView() {
     onclick: () => { todoMode = key; render(); }
   }, label);
   return [
+    weddingFilter(),
     h('div', { className: 'modes' }, mode('liste', 'Liste'), mode('zeitachse', 'Zeitachse')),
     ...(todoMode === 'liste' ? todoList() : timelineView())
   ];
 }
 
 function todoList() {
-  const themes = ofType('thema');
-  const loose = ofType('aufgabe').filter(t => !themeOf(t)).sort(byProgress);
+  // Ein Thema bleibt ausgeblendet, wenn alle seine Aufgaben zur anderen Feier gehören
+  const themes = ofType('thema').filter(x => {
+    const tasks = children('aufgabe', x);
+    return shows(x.wedding) && (!tasks.length || tasks.some(t => shows(weddingOf(t))));
+  });
+  const loose = ofType('aufgabe').filter(t => !themeOf(t) && shows(t.wedding)).sort(byProgress);
   return [
     card('Neu anlegen',
       hint('Ein Thema bündelt Aufgaben, eine Aufgabe kann Schritte haben. Zum Bearbeiten antippen.'),
@@ -174,12 +187,13 @@ function todoList() {
         picker('Art', [['aufgabe', 'Aufgabe'], ['thema', 'Thema']], 'aufgabe', () => {}, 'type'),
         { name: 'date', label: 'Fällig am', type: 'date' },
         { name: 'who', label: 'Wer?', options: people() },
+        weddingPicker(newWedding(), () => {}, 'wedding'),
         categorySelect(lastCategory.todos, 'Kategorie', c => { lastCategory.todos = c; })
       ], 'Hinzufügen', v => Store.add('todos', v.type === 'thema'
-        ? { text: v.text, type: 'thema', category: v.category, status: 'Offen' }
+        ? { text: v.text, type: 'thema', category: v.category, wedding: v.wedding, status: 'Offen' }
         : { ...v, status: 'Offen' }))),
     ...grouped([...themes, ...loose]).map(([category, items]) => {
-      const tasks = items.flatMap(i => i.type === 'thema' ? children('aufgabe', i) : [i]);
+      const tasks = items.flatMap(i => i.type === 'thema' ? children('aufgabe', i).filter(t => shows(weddingOf(t))) : [i]);
       return card(`${category || NO_CATEGORY} (${tasks.filter(t => !isDone(t)).length} offen)`,
         items.map(i => i.type === 'thema' ? themeBox(i) : taskRow(i)));
     })
