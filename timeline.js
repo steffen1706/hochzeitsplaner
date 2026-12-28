@@ -21,7 +21,7 @@ function timelineView() {
   const now = dayNumber(today);
   const ceremonies = weddings().map(w => ({ ...w, span: taskSpan({ date: w.date }) })).filter(w => w.span);
 
-  const all = ofType('aufgabe').filter(t => shows(weddingOf(t))).map(task => ({ task, span: taskSpan(task) }));
+  const all = datedTasks().filter(t => shows(weddingOf(t))).map(task => ({ task, span: taskSpan(task) }));
   const dated = all.filter(x => x.span).sort((a, b) => a.span.from - b.span.from || a.span.to - b.span.to);
   const undated = all.filter(x => !x.span && !isDone(x.task)).map(x => x.task);
 

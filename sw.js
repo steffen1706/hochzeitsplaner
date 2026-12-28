@@ -1,5 +1,5 @@
 // Netz zuerst, damit Updates sofort ankommen; ohne Netz aus dem Cache.
-const CACHE = 'planer-v7';
+const CACHE = 'planer-v8';
 const FILES = ['./', 'index.html', 'style.css', 'store.js', 'todos.js', 'timeline.js', 'notes.js', 'firebase-config.js', 'firebase.js', 'sync.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 const SDK = 'https://www.gstatic.com/firebasejs/';
 

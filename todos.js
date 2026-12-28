@@ -11,7 +11,16 @@ const weddingOf = t => {
   const task = t.type === 'schritt' ? Store.data.todos.find(x => x.id === t.parent) || t : t;
   return themeOf(task)?.wedding || task.wedding || '';
 };
-const byProgress = (a, b) => isDone(a) - isDone(b) || byDate(a, b);
+// Das Datum des Themas gilt, solange die Aufgabe kein eigenes hat
+const dueOf = t => t.date || themeOf(t)?.date || '';
+// Aufgaben mit dem Datum, das für sie gilt (für Kalender, Dashboard und Zeitachse)
+const datedTasks = () => ofType('aufgabe').map(t => ({ ...t, date: dueOf(t) }));
+// Offenes zuerst, dann von Hand Sortiertes, der Rest nach Datum
+const byProgress = (a, b) => {
+  const x = a.order ?? Infinity, y = b.order ?? Infinity;
+  return isDone(a) - isDone(b) || (x === y ? 0 : x - y)
+    || (b.type === 'thema') - (a.type === 'thema') || byDate({ date: dueOf(a) }, { date: dueOf(b) });
+};
 const linkedNotes = t => Store.data.notes.filter(n => n.todos.includes(t.id));
 
 const field = (label, control) => h('label', { className: 'field' }, h('span', {}, label), control);
@@ -76,25 +85,128 @@ function titleField(t, titleEl) {
   }));
 }
 
+/* ---------- Verschieben und Einklappen ---------- */
+// Eingeklappte Themen merkt sich jedes Gerät für sich
+const FOLD_KEY = 'hochzeitsplaner.eingeklappt';
+let folded = new Set();
+try { folded = new Set(JSON.parse(localStorage.getItem(FOLD_KEY))); } catch { /* nichts gemerkt */ }
+function fold(ids, on) {
+  ids.forEach(x => { if (on) folded.add(x); else folded.delete(x); });
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify([...folded])); } catch { /* nur für diese Sitzung */ }
+}
+
+// Alle Einträge derselben Liste in ihrer Reihenfolge, auch gerade ausgefilterte
+function siblingsOf(t) {
+  const theme = themeOf(t);
+  return Store.data.todos.filter(x => x.type !== 'schritt' && isDone(x) === isDone(t) && (theme
+    ? themeOf(x) === theme
+    : !themeOf(x) && (x.category || '') === (t.category || ''))).sort(byProgress);
+}
+
+// Setzt t hinter prevId oder, ohne Vorgänger, vor nextId. Meist ändert sich nur t selbst.
+function moveTodo(t, prevId, nextId) {
+  const list = siblingsOf(t).filter(x => x !== t);
+  const at = id => list.findIndex(x => x.id === id);
+  const i = at(prevId) >= 0 ? at(prevId) + 1 : Math.max(0, at(nextId));
+  const before = list[i - 1]?.order, after = list[i]?.order;
+  const known = list.slice(0, i).every(x => typeof x.order === 'number');
+  const order = i === 0 ? (after ?? 1) - 1 : after === undefined ? before + 1 : (before + after) / 2;
+  if (known && (i === 0 || order > before) && (after === undefined || order < after)) {
+    Store.update('todos', t.id, { order });
+    return;
+  }
+  list.splice(i, 0, t);
+  list.forEach((x, n) => { if (x.order !== n) Store.update('todos', x.id, { order: n }); });
+}
+
+let dragging = false; // solange nichts neu zeichnen
+
+const rowOf = el => el.closest('[data-sort]');
+// Nachbar in derselben Liste; Erledigtes bleibt unter dem Offenen
+function neighbour(row, step) {
+  let el = row;
+  do el = step < 0 ? el.previousElementSibling : el.nextElementSibling; while (el && !el.dataset.sort);
+  return el?.dataset.sort === row.dataset.sort ? el : null;
+}
+function drop(row) {
+  const t = Store.data.todos.find(x => x.id === row.dataset.id); // könnte inzwischen gelöscht sein
+  if (t) moveTodo(t, neighbour(row, -1)?.dataset.id, neighbour(row, 1)?.dataset.id);
+  render();
+}
+
+function startDrag(e) {
+  if (e.button || dragging) return;
+  e.preventDefault();
+  const row = rowOf(e.currentTarget);
+  const pointer = e.pointerId;
+  let y = e.clientY, moved = false, frame = 0;
+  dragging = true;
+  row.classList.add('dragging');
+
+  // Verschoben werden die Nachbarn, damit das gezogene Element im Dokument bleibt
+  const middle = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+  const place = () => {
+    for (let el; (el = neighbour(row, -1)) && y < middle(el); moved = true) row.after(el);
+    for (let el; (el = neighbour(row, 1)) && y > middle(el); moved = true) row.before(el);
+  };
+  const tick = () => { // am Rand mitscrollen
+    const speed = y < 70 ? -10 : y > innerHeight - 70 ? 10 : 0;
+    if (speed) { scrollBy(0, speed); place(); }
+    frame = requestAnimationFrame(tick);
+  };
+  const move = ev => { if (ev.pointerId === pointer) { y = ev.clientY; place(); } };
+  const end = ev => {
+    if (ev.pointerId !== pointer) return;
+    cancelAnimationFrame(frame);
+    removeEventListener('pointermove', move);
+    removeEventListener('pointerup', end);
+    removeEventListener('pointercancel', end);
+    dragging = false;
+    if (moved && ev.type === 'pointerup') drop(row); else render();
+  };
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', end);
+  addEventListener('pointercancel', end);
+  frame = requestAnimationFrame(tick);
+}
+
+const grip = t => h('span', {
+  className: 'grip', role: 'button', tabIndex: 0, title: 'Ziehen zum Verschieben', 'aria-label': `${t.text} verschieben, mit Pfeiltasten hoch und runter`,
+  onpointerdown: startDrag,
+  onclick: e => { e.preventDefault(); e.stopPropagation(); },
+  onkeydown: e => {
+    const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const row = rowOf(e.currentTarget);
+    const other = neighbour(row, step);
+    if (!other) return;
+    if (step < 0) row.after(other); else row.before(other);
+    drop(row);
+    [...document.querySelectorAll('[data-sort]')].find(x => x.dataset.id === t.id)?.querySelector('.grip').focus();
+  }
+}, '⠿');
+
 function taskRow(t) {
   const steps = children('schritt', t);
   const theme = themeOf(t);
   const title = h('span', { className: 'title' }, t.text);
   const meta = h('small');
   const showMeta = () => {
-    const late = !isDone(t) && t.date && t.date < iso(new Date());
+    const due = dueOf(t);
+    const late = !isDone(t) && due && due < iso(new Date());
     const notes = linkedNotes(t).length;
     meta.className = late ? 'late' : '';
     meta.textContent = [
-      t.who, nice(t.date),
+      t.who, due && nice(due) + (t.date ? '' : ' (Thema)'),
       steps.length && `${steps.filter(isDone).length}/${steps.length} Schritte`,
       notes && `📝 ${notes}`
     ].filter(Boolean).join(' · ');
   };
   showMeta();
 
-  return expandable(t, 'task' + (isDone(t) ? ' done' : ''),
-    [title, theme?.wedding ? null : weddingTag(t.wedding), meta, h('select', {
+  const row = expandable(t, 'task' + (isDone(t) ? ' done' : ''),
+    [grip(t), title, theme?.wedding ? null : weddingTag(t.wedding), meta, h('select', {
       className: 'status s' + STATUS.indexOf(t.status), 'aria-label': `Status von ${t.text}`,
       onchange: e => { Store.update('todos', t.id, { status: e.target.value }); render(); }
     }, STATUS.map(s => h('option', { value: s, selected: s === t.status }, s)))],
@@ -111,11 +223,11 @@ function taskRow(t) {
     h('div', { className: 'fields' },
       titleField(t, title),
       field('Beginn (optional)', h('input', { type: 'date', value: t.start || '', oninput: e => Store.update('todos', t.id, { start: e.target.value }) })),
-      field('Fällig am', h('input', { type: 'date', value: t.date || '', oninput: e => { Store.update('todos', t.id, { date: e.target.value }); showMeta(); } })),
+      field(theme?.date ? `Fällig am (leer: ${nice(theme.date)} vom Thema)` : 'Fällig am', h('input', { type: 'date', value: t.date || '', oninput: e => { Store.update('todos', t.id, { date: e.target.value }); showMeta(); } })),
       field('Wer?', picker('Wer?', people(t.who).map(w => [w, w]), t.who, who => { Store.update('todos', t.id, { who }); showMeta(); })),
       field('Thema', picker('Thema', [['', 'Kein Thema'], ...ofType('thema').map(x => [x.id, x.text])], theme ? theme.id : '', parent => {
         // Ohne Thema behält die Aufgabe dessen Kategorie
-        Store.update('todos', t.id, { parent, category: parent ? '' : (theme && theme.category) || '', wedding: weddingOf(t) });
+        Store.update('todos', t.id, { parent, category: parent ? '' : (theme && theme.category) || '', wedding: weddingOf(t), date: parent ? t.date || '' : dueOf(t) });
         render();
       })),
       theme?.wedding ? null : field('Feier', weddingPicker(t.wedding, wedding => { Store.update('todos', t.id, { wedding }); render(); })),
@@ -128,6 +240,8 @@ function taskRow(t) {
         render();
       }
     }, 'Aufgabe löschen'));
+  row.dataset.sort = isDone(t) ? '1' : '0';
+  return row;
 }
 
 function themeBox(theme) {
@@ -135,27 +249,48 @@ function themeBox(theme) {
   const tasks = all.filter(t => shows(weddingOf(t))).sort(byProgress);
   const done = tasks.filter(isDone).length;
   const title = h('span', { className: 'title' }, theme.text);
-  return h('div', { className: 'theme' },
-    expandable(theme, 'theme-head',
-      [h('b', { className: 'badge' }, 'Thema'), title, weddingTag(theme.wedding), h('small', {}, `${done}/${tasks.length} erledigt`)],
-      h('h4', {}, 'Notizen'), noteLinks(theme),
-      h('h4', {}, 'Details'),
+  const meta = h('small');
+  const showMeta = () => {
+    meta.textContent = [`${done}/${tasks.length} erledigt`, theme.date && `fällig ${nice(theme.date)}`].filter(Boolean).join(' · ');
+  };
+  showMeta();
+  const closed = folded.has(theme.id);
+  const editing = openItems.has(theme.id);
+
+  return h('div', { className: 'theme' + (closed ? ' folded' : ''), 'data-id': theme.id, 'data-sort': '0' },
+    h('div', { className: 'theme-head' },
+      grip(theme),
+      h('button', { className: 'fold', 'aria-expanded': String(!closed), title: closed ? 'Ausklappen' : 'Einklappen', onclick: () => { fold([theme.id], !closed); render(); } },
+        h('b', { className: 'badge' }, 'Thema'), title, weddingTag(theme.wedding), meta),
+      h('button', {
+        className: 'edit' + (editing ? ' active' : ''), title: 'Thema bearbeiten', 'aria-label': `Thema ${theme.text} bearbeiten`, 'aria-expanded': String(editing),
+        onclick: () => { if (editing) openItems.delete(theme.id); else openItems.add(theme.id); render(); }
+      }, '✎')),
+    editing ? h('div', { className: 'body' },
       h('div', { className: 'fields' },
         titleField(theme, title),
+        field('Fällig am (für alle Aufgaben ohne eigenes Datum)', h('input', {
+          type: 'date', value: theme.date || '',
+          oninput: e => { Store.update('todos', theme.id, { date: e.target.value }); showMeta(); },
+          onblur: () => { renderWaiting = true; } // danach zeigen auch die Aufgaben das neue Datum
+        })),
         field('Feier', weddingPicker(theme.wedding, wedding => { Store.update('todos', theme.id, { wedding }); render(); })),
         field('Kategorie', categorySelect(theme.category, 'Kategorie', c => { Store.update('todos', theme.id, { category: c }); render(); }))),
+      h('h4', {}, 'Notizen'), noteLinks(theme),
       h('button', {
         className: 'danger', onclick: () => {
           if (!confirm(`Thema „${theme.text}“ löschen?${all.length ? ' Die Aufgaben darin bleiben erhalten.' : ''}`)) return;
-          all.forEach(t => Store.update('todos', t.id, { parent: '', category: theme.category || '', wedding: weddingOf(t) }));
+          all.forEach(t => Store.update('todos', t.id, { parent: '', category: theme.category || '', wedding: weddingOf(t), date: dueOf(t) }));
           Store.remove('todos', theme.id);
           render();
         }
-      }, 'Thema löschen')),
+      }, 'Thema löschen')) : null,
     h('progress', { max: tasks.length || 1, value: done, 'aria-label': `Fortschritt ${theme.text}` }),
-    tasks.map(taskRow),
-    form([{ name: 'text', label: 'Neue Aufgabe in diesem Thema', required: true }], '+', v =>
-      Store.add('todos', { ...v, type: 'aufgabe', parent: theme.id, date: '', who: 'Beide', category: '', wedding: theme.wedding || newWedding(), status: 'Offen' }), 'task-' + theme.id));
+    closed ? null : [
+      tasks.map(taskRow),
+      form([{ name: 'text', label: 'Neue Aufgabe in diesem Thema', required: true }], '+', v =>
+        Store.add('todos', { ...v, type: 'aufgabe', parent: theme.id, date: '', who: 'Beide', category: '', wedding: theme.wedding || newWedding(), status: 'Offen' }), 'task-' + theme.id)
+    ]);
 }
 
 let todoMode = 'liste';
@@ -178,10 +313,10 @@ function todoList() {
     const tasks = children('aufgabe', x);
     return shows(x.wedding) && (!tasks.length || tasks.some(t => shows(weddingOf(t))));
   });
-  const loose = ofType('aufgabe').filter(t => !themeOf(t) && shows(t.wedding)).sort(byProgress);
+  const loose = ofType('aufgabe').filter(t => !themeOf(t) && shows(t.wedding));
   return [
     card('Neu anlegen',
-      hint('Ein Thema bündelt Aufgaben, eine Aufgabe kann Schritte haben. Zum Bearbeiten antippen.'),
+      hint('Ein Thema bündelt Aufgaben, eine Aufgabe kann Schritte haben. Am Griff ⠿ lässt sich alles verschieben.'),
       form([
         { name: 'text', label: 'Was ist zu tun?', required: true },
         picker('Art', [['aufgabe', 'Aufgabe'], ['thema', 'Thema']], 'aufgabe', () => {}, 'type'),
@@ -190,12 +325,15 @@ function todoList() {
         weddingPicker(newWedding(), () => {}, 'wedding'),
         categorySelect(lastCategory.todos, 'Kategorie', c => { lastCategory.todos = c; })
       ], 'Hinzufügen', v => Store.add('todos', v.type === 'thema'
-        ? { text: v.text, type: 'thema', category: v.category, wedding: v.wedding, status: 'Offen' }
+        ? { text: v.text, type: 'thema', date: v.date, category: v.category, wedding: v.wedding, status: 'Offen' }
         : { ...v, status: 'Offen' }))),
-    ...grouped([...themes, ...loose]).map(([category, items]) => {
+    themes.length ? h('div', { className: 'modes' },
+      h('button', { onclick: () => { fold(themes.map(x => x.id), true); openItems.clear(); render(); } }, 'Alle einklappen'),
+      h('button', { onclick: () => { fold(themes.map(x => x.id), false); render(); } }, 'Alle ausklappen')) : null,
+    ...grouped([...themes, ...loose].sort(byProgress)).map(([category, items]) => {
       const tasks = items.flatMap(i => i.type === 'thema' ? children('aufgabe', i).filter(t => shows(weddingOf(t))) : [i]);
       return card(`${category || NO_CATEGORY} (${tasks.filter(t => !isDone(t)).length} offen)`,
         items.map(i => i.type === 'thema' ? themeBox(i) : taskRow(i)));
     })
-  ];
+  ].filter(Boolean);
 }

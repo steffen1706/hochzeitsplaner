@@ -124,9 +124,9 @@ function grouped(items) {
 
 /* ---------- Dashboard ---------- */
 function dashboard() {
-  const { settings: s, todos, events, costs, images } = Store.data;
+  const { settings: s, events, costs, images } = Store.data;
   const today = iso(new Date());
-  const open = todos.filter(t => t.type === 'aufgabe' && !isDone(t)).sort(byDate);
+  const open = datedTasks().filter(t => !isDone(t)).sort(byDate);
   const next = events.filter(e => e.date >= today).sort(byDate).slice(0, 4);
   const spent = sum(costs, 'amount');
 
@@ -231,7 +231,8 @@ let month = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let selected = iso(new Date());
 
 function calendar() {
-  const { events, todos } = Store.data;
+  const { events } = Store.data;
+  const todos = datedTasks();
   const y = month.getFullYear(), m = month.getMonth();
   const offset = (month.getDay() + 6) % 7; // Woche beginnt am Montag
   const length = new Date(y, m + 1, 0).getDate();
@@ -459,6 +460,8 @@ function jump(tab, itemId) {
   weddingShown = ''; // sonst könnte der Filter das Ziel verstecken
   if (tab === 'todos') todoMode = 'liste';
   openItems.add(itemId);
+  const theme = tab === 'todos' && themeOf(Store.data.todos.find(t => t.id === itemId) || {});
+  if (theme) fold([theme.id], false);
   if (location.hash === '#' + tab) render();
   else location.hash = tab;
 }
@@ -469,7 +472,7 @@ function renderWhenIdle() {
   renderWaiting = true;
   const active = document.activeElement;
   const typing = active?.matches('#view input, #view textarea, #view select');
-  if (!typing && !document.querySelector('#view form[data-dirty]')) render();
+  if (!dragging && !typing && !document.querySelector('#view form[data-dirty]')) render();
 }
 addEventListener('input', e => { const f = e.target.closest?.('#view form'); if (f) f.dataset.dirty = '1'; });
 // Kurz warten, damit ein Klick, der das Feld verlässt, noch ankommt
