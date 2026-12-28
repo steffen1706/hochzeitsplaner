@@ -121,6 +121,7 @@ function moveTodo(t, prevId, nextId) {
 
 let dragging = false; // solange nichts neu zeichnen
 
+const rowById = id => [...document.querySelectorAll('[data-sort]')].find(x => x.dataset.id === id);
 const rowOf = el => el.closest('[data-sort]');
 // Nachbar in derselben Liste; Erledigtes bleibt unter dem Offenen
 function neighbour(row, step) {
@@ -129,6 +130,11 @@ function neighbour(row, step) {
   return el?.dataset.sort === row.dataset.sort ? el : null;
 }
 function drop(row) {
+  if (row.dataset.sort === 'kategorie') {
+    moveCategory(row.dataset.category, neighbour(row, -1)?.dataset.category, neighbour(row, 1)?.dataset.category);
+    render();
+    return;
+  }
   const t = Store.data.todos.find(x => x.id === row.dataset.id); // könnte inzwischen gelöscht sein
   if (t) moveTodo(t, neighbour(row, -1)?.dataset.id, neighbour(row, 1)?.dataset.id);
   render();
@@ -142,6 +148,15 @@ function startDrag(e) {
   let y = e.clientY, moved = false, frame = 0;
   dragging = true;
   row.classList.add('dragging');
+  // Beim Verschieben ganzer Kategorien nur die Überschriften zeigen, die gezogene bleibt unterm Finger
+  const view = document.getElementById('view');
+  const wholeCategory = row.dataset.sort === 'kategorie';
+  if (wholeCategory) {
+    const top = row.getBoundingClientRect().top;
+    view.classList.add('sorting');
+    scrollBy(0, row.getBoundingClientRect().top - top);
+    view.style.marginTop = Math.max(0, top - row.getBoundingClientRect().top) + 'px';
+  }
 
   // Verschoben werden die Nachbarn, damit das gezogene Element im Dokument bleibt
   const middle = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
@@ -162,7 +177,10 @@ function startDrag(e) {
     removeEventListener('pointerup', end);
     removeEventListener('pointercancel', end);
     dragging = false;
+    view.classList.remove('sorting');
+    view.style.marginTop = '';
     if (moved && ev.type === 'pointerup') drop(row); else render();
+    if (wholeCategory) rowById(row.dataset.id)?.scrollIntoView({ block: 'nearest' });
   };
   addEventListener('pointermove', move);
   addEventListener('pointerup', end);
@@ -170,8 +188,8 @@ function startDrag(e) {
   frame = requestAnimationFrame(tick);
 }
 
-const grip = t => h('span', {
-  className: 'grip', role: 'button', tabIndex: 0, title: 'Ziehen zum Verschieben', 'aria-label': `${t.text} verschieben, mit Pfeiltasten hoch und runter`,
+const grip = label => h('span', {
+  className: 'grip', role: 'button', tabIndex: 0, title: 'Ziehen zum Verschieben', 'aria-label': `${label} verschieben, mit Pfeiltasten hoch und runter`,
   onpointerdown: startDrag,
   onclick: e => { e.preventDefault(); e.stopPropagation(); },
   onkeydown: e => {
@@ -183,7 +201,7 @@ const grip = t => h('span', {
     if (!other) return;
     if (step < 0) row.after(other); else row.before(other);
     drop(row);
-    [...document.querySelectorAll('[data-sort]')].find(x => x.dataset.id === t.id)?.querySelector('.grip').focus();
+    rowById(row.dataset.id)?.querySelector('.grip').focus();
   }
 }, '⠿');
 
@@ -206,7 +224,7 @@ function taskRow(t) {
   showMeta();
 
   const row = expandable(t, 'task' + (isDone(t) ? ' done' : ''),
-    [grip(t), title, theme?.wedding ? null : weddingTag(t.wedding), meta, h('select', {
+    [grip(t.text), title, theme?.wedding ? null : weddingTag(t.wedding), meta, h('select', {
       className: 'status s' + STATUS.indexOf(t.status), 'aria-label': `Status von ${t.text}`,
       onchange: e => { Store.update('todos', t.id, { status: e.target.value }); render(); }
     }, STATUS.map(s => h('option', { value: s, selected: s === t.status }, s)))],
@@ -259,7 +277,7 @@ function themeBox(theme) {
 
   return h('div', { className: 'theme' + (closed ? ' folded' : ''), 'data-id': theme.id, 'data-sort': '0' },
     h('div', { className: 'theme-head' },
-      grip(theme),
+      grip(theme.text),
       h('button', { className: 'fold', 'aria-expanded': String(!closed), title: closed ? 'Ausklappen' : 'Einklappen', onclick: () => { fold([theme.id], !closed); render(); } },
         h('b', { className: 'badge' }, 'Thema'), title, weddingTag(theme.wedding), meta),
       h('button', {
@@ -332,8 +350,8 @@ function todoList() {
       h('button', { onclick: () => { fold(themes.map(x => x.id), false); render(); } }, 'Alle ausklappen')) : null,
     ...grouped([...themes, ...loose].sort(byProgress)).map(([category, items]) => {
       const tasks = items.flatMap(i => i.type === 'thema' ? children('aufgabe', i).filter(t => shows(weddingOf(t))) : [i]);
-      return card(`${category || NO_CATEGORY} (${tasks.filter(t => !isDone(t)).length} offen)`,
-        items.map(i => i.type === 'thema' ? themeBox(i) : taskRow(i)));
+      return sortableCategory(card(`${category || NO_CATEGORY} (${tasks.filter(t => !isDone(t)).length} offen)`,
+        items.map(i => i.type === 'thema' ? themeBox(i) : taskRow(i))), category);
     })
   ].filter(Boolean);
 }

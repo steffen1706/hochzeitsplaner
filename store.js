@@ -37,7 +37,7 @@ const Store = (() => {
   const isImage = src => typeof src === 'string' && src.startsWith('data:image/');
 
   const empty = () => ({
-    settings: { names: '', civil: '', date: '', budget: 0 }, // civil: Standesamt, date: freie Trauung
+    settings: { names: '', civil: '', date: '', budget: 0, categoryOrder: [] }, // civil: Standesamt, date: freie Trauung
     ...Object.fromEntries(LISTS.map(l => [l, []]))
   });
 
@@ -67,6 +67,7 @@ const Store = (() => {
     const d = empty();
     if (!raw || typeof raw !== 'object') return d;
     Object.assign(d.settings, raw.settings);
+    if (!Array.isArray(d.settings.categoryOrder)) d.settings.categoryOrder = [];
     for (const l of LISTS) {
       if (Array.isArray(raw[l])) d[l] = raw[l].filter(x => x && typeof x === 'object');
     }

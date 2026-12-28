@@ -111,7 +111,35 @@ function categorySelect(current, label, onpick) {
   return select;
 }
 
-// Liefert [Kategorie, Einträge] alphabetisch, Einträge ohne Kategorie zuletzt
+// Von Hand sortierte Kategorien zuerst, neue alphabetisch dahinter, „Ohne Kategorie“ zuletzt
+function byCategory(a, b) {
+  const order = Store.data.settings.categoryOrder;
+  const rank = c => order.includes(c) ? order.indexOf(c) : order.length + (c ? 0 : 1);
+  return rank(a) - rank(b) || a.localeCompare(b, 'de');
+}
+
+// Setzt eine Kategorie hinter prev oder, ohne Vorgänger, vor next
+function moveCategory(category, prev, next) {
+  const { categoryOrder } = Store.data.settings;
+  const list = [...new Set([...categoryOrder, ...categories(), ''])].sort(byCategory).filter(c => c !== category);
+  list.splice(prev !== undefined ? list.indexOf(prev) + 1 : Math.max(0, list.indexOf(next)), 0, category);
+  // Folgen auf „Ohne Kategorie“ nur ungenutzte, bleibt sie die letzte und neue landen davor
+  const used = new Set([...Store.data.todos, ...Store.data.notes].map(x => x.category));
+  const none = list.indexOf('');
+  if (!list.slice(none + 1).some(c => used.has(c))) list.splice(none, 1);
+  Store.settings({ categoryOrder: list });
+}
+
+// Macht eine Kategorie-Gruppe verschiebbar; der Griff steckt in der Überschrift
+function sortableCategory(el, category) {
+  el.dataset.sort = 'kategorie';
+  el.dataset.id = 'kategorie:' + category;
+  el.dataset.category = category;
+  el.querySelector('h2').prepend(grip(category || NO_CATEGORY));
+  return el;
+}
+
+// Liefert [Kategorie, Einträge] in der Reihenfolge der Kategorien
 function grouped(items) {
   const groups = new Map();
   for (const item of items) {
@@ -119,7 +147,7 @@ function grouped(items) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(item);
   }
-  return [...groups].sort(([a], [b]) => !a - !b || a.localeCompare(b, 'de'));
+  return [...groups].sort(([a], [b]) => byCategory(a, b));
 }
 
 /* ---------- Dashboard ---------- */

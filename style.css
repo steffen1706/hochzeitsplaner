@@ -88,6 +88,10 @@ h4 { margin:14px 0 6px; font-size:.8rem; color:var(--muted); text-transform:uppe
 .edit.active { color:var(--accent-text); }
 .grip { flex:none; order:-1; padding:6px 8px; margin-left:-8px; color:var(--muted); cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; }
 .dragging { opacity:.75; outline:2px solid var(--accent); border-radius:12px; background:var(--card); }
+.sorting, body:has(.sorting) { overflow-anchor:none; }
+#view.sorting { padding-bottom:100vh; } /* damit die Seite beim Zusammenklappen nicht verrutscht */
+.sorting > [data-sort] > :not(h2) { display:none; }
+h2 .grip { display:inline-block; font-weight:400; }
 .dragging .grip { cursor:grabbing; }
 .theme.dragging > :not(.theme-head), .task.dragging > .body { display:none; }
 .theme progress { height:8px; margin:6px 0; }

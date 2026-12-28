@@ -93,8 +93,8 @@ function notes() {
       { name: 'link', label: 'Link (optional)' },
       categorySelect(lastCategory.notes, 'Kategorie', c => { lastCategory.notes = c; })
     ], 'Anlegen', v => { focusId = Store.add('notes', { ...v, text: '', files: [], todos: [] }); })),
-    ...grouped([...Store.data.notes].reverse()).map(([category, group]) => h('section', { className: 'group' },
+    ...grouped([...Store.data.notes].reverse()).map(([category, group]) => sortableCategory(h('section', { className: 'group' },
       h('h2', {}, `${category || NO_CATEGORY} (${group.length})`),
-      h('div', { className: 'grid' }, group.map(noteCard))))
+      h('div', { className: 'grid' }, group.map(noteCard))), category))
   ];
 }
