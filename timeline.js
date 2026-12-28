@@ -19,8 +19,7 @@ function taskSpan(t) {
 function timelineView() {
   const today = iso(new Date());
   const now = dayNumber(today);
-  const wedding = Store.data.settings.date;
-  const weddingSpan = wedding ? taskSpan({ date: wedding }) : null;
+  const ceremonies = weddings().map(w => ({ ...w, span: taskSpan({ date: w.date }) })).filter(w => w.span);
 
   const all = ofType('aufgabe').map(task => ({ task, span: taskSpan(task) }));
   const dated = all.filter(x => x.span).sort((a, b) => a.span.from - b.span.from || a.span.to - b.span.to);
@@ -39,7 +38,7 @@ function timelineView() {
   if (!dated.length) return [card('Zeitachse', hint('Noch keine Aufgabe mit Datum.')), undatedCard].filter(Boolean);
 
   // Achse von Monatsanfang bis Monatsende
-  const marks = [now, ...dated.flatMap(x => [x.span.from, x.span.to]), ...(weddingSpan ? [weddingSpan.to] : [])];
+  const marks = [now, ...dated.flatMap(x => [x.span.from, x.span.to]), ...ceremonies.map(w => w.span.to)];
   const first = new Date(Math.min(...marks) * 864e5);
   const last = new Date(Math.max(...marks) * 864e5);
   const start = Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), 1) / 864e5;
@@ -80,7 +79,7 @@ function timelineView() {
     h('div', { className: 'tl-inner', style: `width:${x(end) + LABEL_SPACE}px` },
       h('div', { className: 'tl-months' }, months),
       line(now, 'today', 'Heute'),
-      weddingSpan ? line(weddingSpan.to, 'wedding', '♥ Hochzeit') : null,
+      ceremonies.map(w => line(w.span.to, 'wedding ' + w.key, '♥ ' + w.label)),
       ordered.map(([theme, entries]) => [
         h('div', { className: 'tl-theme' }, h('span', {}, theme ? theme.text : 'Ohne Thema')),
         ...entries.map(row)

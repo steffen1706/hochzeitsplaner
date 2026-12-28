@@ -37,7 +37,7 @@ const Store = (() => {
   const isImage = src => typeof src === 'string' && src.startsWith('data:image/');
 
   const empty = () => ({
-    settings: { names: '', date: '', budget: 0 },
+    settings: { names: '', civil: '', date: '', budget: 0 }, // civil: Standesamt, date: freie Trauung
     ...Object.fromEntries(LISTS.map(l => [l, []]))
   });
 

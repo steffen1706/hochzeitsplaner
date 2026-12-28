@@ -46,8 +46,17 @@ progress { width:100%; height:12px; accent-color:var(--accent); margin-bottom:12
 .day { display:flex; flex-direction:column; align-items:stretch; min-height:76px; padding:4px; text-align:left; overflow:hidden; }
 .day em { font-style:normal; font-size:.72rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--muted); }
 .day.today span { color:var(--accent-text); font-weight:700; }
-.day.wedding { background:#7d1d37; }
-.day.selected { border-color:var(--accent); }
+.civil { --w:#cdb2f0; --w-bg:#553a6e; } /* Standesamt */
+.date { --w:#ffb8d4; --w-bg:#7d1d37; } /* Freie Trauung */
+.day.wedding { background:var(--w-bg); border-color:var(--w); }
+.day.wedding em { color:var(--w); }
+.day.wedding.selected { box-shadow:0 0 0 2px var(--w); }
+.stat.ceremony { background:var(--w-bg); border-color:var(--w); }
+.stat.ceremony strong { color:var(--w); }
+.stat.ceremony span { color:var(--text); }
+li > .ceremony { color:var(--w); font-weight:600; }
+input.ceremony { border-color:var(--w); }
+.day.selected:not(.wedding) { border-color:var(--accent); }
 h3 { margin:0 0 8px; font-size:1rem; overflow-wrap:anywhere; min-width:0; }
 .group > h2 { color:var(--accent-text); }
 .note .category { font-size:.85rem; padding:5px 8px; color:var(--muted); max-width:100%; }
@@ -93,11 +102,14 @@ summary .title { flex:1; min-width:0; overflow-wrap:anywhere; }
 .modes { display:flex; gap:6px; }
 .modes .active { border-color:var(--accent); color:var(--accent-text); }
 .timeline { overflow-x:auto; margin:0 -16px; padding:0 0 8px; }
-.tl-inner { position:relative; min-width:100%; padding-top:52px; }
+.tl-inner { position:relative; min-width:100%; padding-top:78px; }
 .tl-month { position:absolute; top:0; bottom:0; border-left:1px solid var(--line); padding:2px 6px; font-size:.8rem; color:var(--muted); white-space:nowrap; }
 .tl-line { position:absolute; top:26px; bottom:0; border-left:2px solid var(--text); pointer-events:none; }
 .tl-line span { position:absolute; top:0; left:4px; font-size:.75rem; white-space:nowrap; }
-.tl-line.wedding { border-color:#ffb8d4; color:#ffb8d4; }
+.tl-line.wedding { border-color:var(--w); color:var(--w); }
+/* Beschriftungen in eigenen Zeilen, falls die Termine dicht beieinander liegen */
+.tl-line.civil span { top:15px; }
+.tl-line.date span { top:30px; }
 .tl-theme { position:relative; margin-top:8px; padding:4px 0; }
 .tl-theme span { position:sticky; left:16px; display:inline-block; font-weight:600; font-size:.9rem; background:var(--card); padding:0 6px; border-radius:6px; }
 .tl-row { position:relative; height:34px; }
@@ -129,6 +141,13 @@ progress::-moz-progress-bar { background:var(--accent); }
 #sync { flex:none; font-size:.85rem; color:var(--muted); text-decoration:none; }
 #sync.ok { color:var(--ok); }
 #sync.error { color:var(--late); }
+.stats.two { grid-template-columns:repeat(2, minmax(0,1fr)); }
+.stats:not(.two) { grid-template-columns:repeat(3, minmax(0,1fr)); }
+@media (max-width:640px) {
+  .stats:not(.two) { grid-template-columns:repeat(2, minmax(0,1fr)); }
+  .stats:not(.two) > :last-child { grid-column:1 / -1; }
+}
+.add .field > span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 [hidden] { display:none !important; }
 @media (max-width:640px) {
   .task > summary { flex-wrap:wrap; }

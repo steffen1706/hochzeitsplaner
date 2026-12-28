@@ -17,6 +17,13 @@ const nice = s => s ? new Date(s + 'T00:00').toLocaleDateString('de-DE', { day: 
 const sum = (arr, key) => arr.reduce((t, x) => t + (Number(x[key]) || 0), 0);
 const byDate = (a, b) => (a.date || '9999').localeCompare(b.date || '9999') || (a.time || '').localeCompare(b.time || '');
 
+// Die beiden Hochzeitstermine
+const WEDDINGS = [
+  { key: 'civil', label: 'Standesamt', until: 'bis zum Standesamt' },
+  { key: 'date', label: 'Freie Trauung', until: 'bis zur freien Trauung' }
+];
+const weddings = () => WEDDINGS.map(w => ({ ...w, date: Store.data.settings[w.key] })).filter(w => w.date);
+
 const card = (title, ...body) => h('section', { className: 'card' }, title ? h('h2', {}, title) : null, ...body);
 const hint = text => h('p', { className: 'hint' }, text);
 const delBtn = (list, item, label) => h('button', {
@@ -103,21 +110,26 @@ function grouped(items) {
 function dashboard() {
   const { settings: s, todos, events, guests, costs, images } = Store.data;
   const today = iso(new Date());
-  const days = s.date ? Math.round((new Date(s.date + 'T00:00') - new Date(today + 'T00:00')) / 864e5) : null;
   const open = todos.filter(t => t.type === 'aufgabe' && !isDone(t)).sort(byDate);
   const next = events.filter(e => e.date >= today).sort(byDate).slice(0, 4);
   const yes = guests.filter(g => g.status === 'zugesagt');
   const spent = sum(costs, 'amount');
 
-  const stat = (value, label, tab) => h('a', { className: 'card stat', href: '#' + tab }, h('strong', {}, value), h('span', {}, label));
+  const stat = (value, label, tab, look = '') => h('a', { className: 'card stat ' + look, href: '#' + tab }, h('strong', {}, value), h('span', {}, label));
   const rows = (items, text, empty) => items.length
     ? h('ul', {}, items.map(i => h('li', {}, h('span', {}, text(i)), h('small', {}, nice(i.date)))))
     : hint(empty);
 
+  const countdown = w => {
+    if (!s[w.key]) return stat('–', `${w.label}: Datum unten eintragen`, 'dashboard', 'ceremony ' + w.key);
+    const days = Math.round((new Date(s[w.key] + 'T00:00') - new Date(today + 'T00:00')) / 864e5);
+    const label = days > 0 ? `${days === 1 ? 'Tag' : 'Tage'} ${w.until}` : w.label;
+    return stat(days > 0 ? String(days) : days === 0 ? 'Heute!' : '♥', `${label} · ${nice(s[w.key])}`, 'dashboard', 'ceremony ' + w.key);
+  };
+
   return [
+    h('div', { className: 'stats two' }, WEDDINGS.map(countdown)),
     h('div', { className: 'stats' },
-      stat(days === null ? '–' : days > 0 ? String(days) : days === 0 ? 'Heute!' : '♥',
-        days === null ? 'Datum unten eintragen' : days > 0 ? 'Tage bis zur Hochzeit' : days === 0 ? 'ist es so weit' : 'Verheiratet', 'dashboard'),
       stat(String(open.length), 'offene To-dos', 'todos'),
       stat(`${sum(yes, 'count')} / ${sum(guests, 'count')}`, 'Personen zugesagt', 'gaeste'),
       stat(euro(s.budget - spent), 'Budget übrig', 'budget')),
@@ -133,9 +145,9 @@ function dashboard() {
         h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: addImages }))),
     card('Eckdaten',
       form([
-        { name: 'names', label: 'Eure Namen', value: s.names },
-        { name: 'date', label: 'Hochzeitsdatum', type: 'date', value: s.date },
-        { name: 'budget', label: 'Gesamtbudget in €', type: 'number', value: s.budget || '' }
+        field('Namen (A & B)', h('input', { name: 'names', value: s.names })),
+        ...WEDDINGS.map(w => field(w.label, h('input', { name: w.key, type: 'date', value: s[w.key], className: 'ceremony ' + w.key }))),
+        field('Gesamtbudget in €', h('input', { name: 'budget', type: 'number', min: '0', step: '0.01', value: s.budget || '' }))
       ], 'Speichern', v => Store.settings({ ...v, budget: Number(v.budget) || 0 }))),
     Sync.card(),
     card('Sicherung',
@@ -204,7 +216,7 @@ let month = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let selected = iso(new Date());
 
 function calendar() {
-  const { events, todos, settings } = Store.data;
+  const { events, todos } = Store.data;
   const y = month.getFullYear(), m = month.getMonth();
   const offset = (month.getDay() + 6) % 7; // Woche beginnt am Montag
   const length = new Date(y, m + 1, 0).getDate();
@@ -218,9 +230,10 @@ function calendar() {
       ...events.filter(e => e.date === date).map(e => e.title),
       ...todos.filter(t => t.date === date && !isDone(t)).map(t => '☐ ' + t.text)
     ];
-    if (settings.date === date) items.unshift('♥ Hochzeit');
+    const wedding = weddings().filter(w => w.date === date);
+    items.unshift(...wedding.map(w => '♥ ' + w.label));
     cells.push(h('button', {
-      className: ['day', date === selected && 'selected', date === iso(new Date()) && 'today', settings.date === date && 'wedding'].filter(Boolean).join(' '),
+      className: ['day', date === selected && 'selected', date === iso(new Date()) && 'today', wedding.length && 'wedding ' + wedding.at(-1).key].filter(Boolean).join(' '),
       'aria-label': `${nice(date)}, ${items.length} Einträge`,
       onclick: () => { selected = date; render(); }
     }, h('span', {}, String(d)), items.slice(0, 2).map(t => h('em', {}, t)), items.length > 2 ? h('em', {}, `+${items.length - 2}`) : null));
@@ -228,6 +241,7 @@ function calendar() {
 
   const list = events.filter(e => e.date === selected).sort(byDate);
   const due = todos.filter(t => t.date === selected);
+  const wedding = weddings().filter(w => w.date === selected);
   return [
     card(null,
       h('div', { className: 'monthbar' },
@@ -237,6 +251,7 @@ function calendar() {
       h('div', { className: 'calendar' }, cells)),
     card('Am ' + nice(selected),
       h('ul', {},
+        wedding.map(w => h('li', {}, h('span', { className: 'ceremony ' + w.key }, '♥ ' + w.label))),
         list.map(e => h('li', {}, h('span', {}, (e.time ? e.time + ' · ' : '') + e.title), delBtn('events', e, e.title))),
         due.map(t => h('li', {}, h('span', {}, `${isDone(t) ? '☑' : '☐'} ${t.text}`), h('small', {}, 'To-do')))),
       form([
