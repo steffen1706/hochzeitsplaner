@@ -107,7 +107,7 @@ function taskRow(t) {
       titleField(t, title),
       field('Beginn (optional)', h('input', { type: 'date', value: t.start || '', oninput: e => Store.update('todos', t.id, { start: e.target.value }) })),
       field('Fällig am', h('input', { type: 'date', value: t.date || '', oninput: e => { Store.update('todos', t.id, { date: e.target.value }); showMeta(); } })),
-      field('Wer?', picker('Wer?', ['Beide', 'Ich', 'Partner:in'].map(w => [w, w]), t.who, who => { Store.update('todos', t.id, { who }); showMeta(); })),
+      field('Wer?', picker('Wer?', people(t.who).map(w => [w, w]), t.who, who => { Store.update('todos', t.id, { who }); showMeta(); })),
       field('Thema', picker('Thema', [['', 'Kein Thema'], ...ofType('thema').map(x => [x.id, x.text])], theme ? theme.id : '', parent => {
         // Ohne Thema behält die Aufgabe dessen Kategorie
         Store.update('todos', t.id, { parent, category: parent ? '' : (theme && theme.category) || '' });
@@ -173,7 +173,7 @@ function todoList() {
         { name: 'text', label: 'Was ist zu tun?', required: true },
         picker('Art', [['aufgabe', 'Aufgabe'], ['thema', 'Thema']], 'aufgabe', () => {}, 'type'),
         { name: 'date', label: 'Fällig am', type: 'date' },
-        { name: 'who', label: 'Wer?', options: ['Beide', 'Ich', 'Partner:in'] },
+        { name: 'who', label: 'Wer?', options: people() },
         categorySelect(lastCategory.todos, 'Kategorie', c => { lastCategory.todos = c; })
       ], 'Hinzufügen', v => Store.add('todos', v.type === 'thema'
         ? { text: v.text, type: 'thema', category: v.category, status: 'Offen' }

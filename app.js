@@ -46,6 +46,13 @@ function form(fields, button, onSubmit, key = '') {
   h('button', { type: 'submit' }, button));
 }
 
+// „Ich“ wäre auf jedem Gerät jemand anderes, deshalb gelten die Namen aus den Eckdaten
+function people(current) {
+  const names = Store.data.settings.names.split(/\s*(?:&|\+|,|\bund\b)\s*/).filter(Boolean);
+  const list = ['Beide', ...(names.length === 2 ? names : ['Ich', 'Partner:in'])];
+  return current && !list.includes(current) ? [...list, current] : list;
+}
+
 /* ---------- Kategorien (gemeinsam für To-dos und Notizen) ---------- */
 const DEFAULT_CATEGORIES = ['Location', 'Essen & Trinken', 'Kleidung', 'Musik', 'Deko', 'Papierkram'];
 const NEW_CATEGORY = '__neu__';
@@ -130,8 +137,9 @@ function dashboard() {
         { name: 'date', label: 'Hochzeitsdatum', type: 'date', value: s.date },
         { name: 'budget', label: 'Gesamtbudget in €', type: 'number', value: s.budget || '' }
       ], 'Speichern', v => Store.settings({ ...v, budget: Number(v.budget) || 0 }))),
+    Sync.card(),
     card('Sicherung',
-      hint('Die Daten liegen bisher nur in diesem Browser. Mit der Sicherungsdatei lassen sie sich auf ein anderes Gerät übertragen.'),
+      hint('Eine Datei mit allen Einträgen und Bildern, lesbar für jeden, der sie öffnet. Gut als Reserve oder zum Umziehen auf ein anderes Gerät.'),
       h('div', { className: 'row' },
         h('button', { onclick: exportData }, 'Sicherung speichern'),
         h('label', { className: 'button' }, 'Sicherung laden',
@@ -139,17 +147,26 @@ function dashboard() {
   ];
 }
 
-// Bild verkleinern und ablegen; liefert die Datei-ID oder null
-async function storeImage(file, maxSize) {
-  try {
-    const bmp = await createImageBitmap(file);
-    const scale = Math.min(1, maxSize / Math.max(bmp.width, bmp.height));
-    const c = h('canvas', { width: Math.round(bmp.width * scale), height: Math.round(bmp.height * scale) });
+const MAX_IMAGE = 900_000; // Firestore erlaubt höchstens 1 MiB pro Dokument
+
+async function toJpeg(blob, maxSize) {
+  const bmp = await createImageBitmap(blob);
+  for (let size = maxSize; ; size *= 0.8) {
+    const scale = Math.min(1, size / Math.max(bmp.width, bmp.height));
+    const c = h('canvas', { width: Math.max(1, Math.round(bmp.width * scale)), height: Math.max(1, Math.round(bmp.height * scale)) });
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#fff'; // JPEG kennt keine Transparenz
     ctx.fillRect(0, 0, c.width, c.height);
     ctx.drawImage(bmp, 0, 0, c.width, c.height);
-    return await Store.addFile(c.toDataURL('image/jpeg', 0.85));
+    const src = c.toDataURL('image/jpeg', 0.85);
+    if (src.length <= MAX_IMAGE || size < 200) return src;
+  }
+}
+
+// Bild verkleinern und ablegen; liefert die Datei-ID oder null
+async function storeImage(file, maxSize) {
+  try {
+    return await Store.addFile(await toJpeg(file, maxSize));
   } catch {
     alert(`„${file.name}“ konnte nicht gespeichert werden.`);
     return null;
@@ -175,7 +192,9 @@ function exportData() {
 
 async function importData(e) {
   const file = e.target.files[0];
-  if (!file || !confirm('Die aktuellen Daten in diesem Browser werden ersetzt. Fortfahren?')) return;
+  if (!file || !confirm(Store.sync.linked
+    ? 'Die Sicherung ersetzt die Daten auf ALLEN verbundenen Geräten. Fortfahren?'
+    : 'Die aktuellen Daten in diesem Browser werden ersetzt. Fortfahren?')) return;
   try { await Store.import(await file.text()); render(); }
   catch { alert('Das ist keine gültige Sicherungsdatei.'); }
 }
@@ -390,7 +409,20 @@ function jump(tab, itemId) {
   else location.hash = tab;
 }
 
+// Änderungen von anderen Geräten zeigen, ohne eine laufende Eingabe zu zerstören
+let renderWaiting = false;
+function renderWhenIdle() {
+  renderWaiting = true;
+  const active = document.activeElement;
+  const typing = active?.matches('#view input, #view textarea, #view select');
+  if (!typing && !document.querySelector('#view form[data-dirty]')) render();
+}
+addEventListener('input', e => { const f = e.target.closest?.('#view form'); if (f) f.dataset.dirty = '1'; });
+// Kurz warten, damit ein Klick, der das Feld verlässt, noch ankommt
+addEventListener('focusout', () => setTimeout(() => { if (renderWaiting) renderWhenIdle(); }, 400));
+
 function render() {
+  renderWaiting = false;
   const key = TABS[location.hash.slice(1)] ? location.hash.slice(1) : 'dashboard';
   document.getElementById('title').textContent = Store.data.settings.names || 'Unsere Hochzeit';
   document.getElementById('tabs').replaceChildren(...Object.entries(TABS).map(([k, [label]]) =>
@@ -406,7 +438,10 @@ function render() {
 
 addEventListener('hashchange', render);
 // Änderungen aus einem zweiten Fenster übernehmen
-addEventListener('storage', () => location.reload());
-Store.ready.then(render);
+addEventListener('storage', () => Store.reload().then(renderWhenIdle));
+Store.ready.then(() => {
+  render();
+  Sync.start(FIREBASE_CONFIG && firebaseBackend(FIREBASE_CONFIG));
+});
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

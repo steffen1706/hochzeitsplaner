@@ -125,6 +125,10 @@ progress { appearance:none; border:0; border-radius:99px; overflow:hidden; backg
 progress::-webkit-progress-bar { background:var(--bg); }
 progress::-webkit-progress-value { background:var(--accent); }
 progress::-moz-progress-bar { background:var(--accent); }
+.top { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
+#sync { flex:none; font-size:.85rem; color:var(--muted); text-decoration:none; }
+#sync.ok { color:var(--ok); }
+#sync.error { color:var(--late); }
 [hidden] { display:none !important; }
 @media (max-width:640px) {
   .task > summary { flex-wrap:wrap; }

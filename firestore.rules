@@ -1,0 +1,22 @@
+rules_version = '2';
+
+// Vorlage: in der Firebase-Konsole unter Firestore > Regeln einfügen und erst
+// DORT die beiden echten Google-Adressen eintragen (kleingeschrieben).
+// Echte Adressen nicht in dieses öffentliche Repo schreiben.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function erlaubt() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in [
+          'person1@example.com',
+          'person2@example.com'
+        ];
+    }
+
+    match /planer/hochzeit/{bereich}/{id} {
+      allow read, write: if erlaubt();
+    }
+    // Alles andere ist ohne Regel gesperrt.
+  }
+}
